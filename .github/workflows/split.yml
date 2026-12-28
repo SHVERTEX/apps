@@ -1,0 +1,35 @@
+name: Split into one repo per app
+on: workflow_dispatch
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+    steps:
+      - run: |
+          set -euo pipefail
+          old_releases=$(gh release list -R SHVERTEX/apps --limit 100 --json tagName -q '.[].tagName')
+          readme=$'# SH Vertex apps\n\nPaste a link into Obtainium, or open it to download.\n'
+          while IFS='|' read -r slug title; do
+            repo="SHVERTEX/$slug"
+            readme+=$'\n- ['"$title"'](https://github.com/'"$repo"'/releases)'
+            old=$(grep "^$slug-v" <<<"$old_releases" | head -n 1 || true)
+            [ -z "$old" ] && continue
+            ver=${old#"$slug"-}
+            gh repo view "$repo" >/dev/null 2>&1 || gh repo create "$repo" --public --add-readme --description "$title by SH Vertex Technologies"
+            gh release download "$old" -R SHVERTEX/apps -D "d/$slug" -p '*.apk'
+            gh release view "$ver" -R "$repo" >/dev/null 2>&1 || gh release create "$ver" d/$slug/*.apk -R "$repo" --title "$title $ver" --notes "Initial release of $title ($ver)."
+            gh release delete "$old" -R SHVERTEX/apps --yes --cleanup-tag
+          done <<'LIST'
+          supastudio|Supa Studio by SHV
+          vantage|Vantage by SHV
+          omnischema|OmniSchema by SHV
+          downloader|SHV Downloader
+          simplibudget|SimpliBudget by SHV
+          omnicortex|SHV Omni-Cortex
+          converter|Universal Converter by SHV
+          interstellar|Interstellar Calculator +
+          githubstudio|GitHub Studio by SHV
+          LIST
+          sha=$(gh api repos/SHVERTEX/apps/contents/README.md -q .sha)
+          gh api -X PUT repos/SHVERTEX/apps/contents/README.md -f message="Link the app repos" -f sha="$sha" -f content="$(printf '%s\n' "$readme" | base64 -w0)" >/dev/null
